@@ -213,6 +213,22 @@
       border-color: var(--accent-gold);
     }
 
+    .input-control.is-invalid {
+      border-color: #c0392b;
+    }
+
+    .field-hint {
+      margin: 6px 2px 0;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-sub);
+    }
+
+    .field-hint.is-error {
+      color: #c0392b;
+      font-weight: 600;
+    }
+
     .primary-btn {
       width: 100%;
       margin-top: 6px;
@@ -749,7 +765,8 @@
 
         <div class="field-group">
           <label class="field-label" for="inp-date">생년월일 (양력)</label>
-          <input id="inp-date" class="input-control" type="date" value="" />
+          <input id="inp-date" class="input-control" type="text" inputmode="numeric" autocomplete="bday" maxlength="10" placeholder="예: 1998.11.30 (숫자 8자리)" value="" />
+          <p id="date-hint" class="field-hint">숫자 8자리만 입력하면 자동으로 점이 찍혀요 (예: 19981130 → 1998.11.30)</p>
         </div>
 
         <div class="field-group">
@@ -1070,13 +1087,82 @@
       svg.innerHTML = html;
     }
 
+    const DATE_HINT_DEFAULT = '숫자 8자리만 입력하면 자동으로 점이 찍혀요 (예: 19981130 → 1998.11.30)';
+
+    // 'YYYY.MM.DD' / 'YYYY-MM-DD' / 'YYYYMMDD' 를 모두 받아 실제 달력에 있는 날짜인지 검사
+    function parseBirthDate(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return null;
+      if (!/^[0-9.\-\/\s]+$/.test(text)) return null;
+      const digits = text.replace(/\D/g, '');
+      if (digits.length !== 8) return null;
+      const y = parseInt(digits.slice(0, 4), 10);
+      const m = parseInt(digits.slice(4, 6), 10);
+      const d = parseInt(digits.slice(6, 8), 10);
+      if (y < 1900 || y > 2100) return null;
+      if (m < 1 || m > 12) return null;
+      if (d < 1 || d > 31) return null;
+      const dt = new Date(y, m - 1, d);
+      if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+      const mm = String(m).padStart(2, '0');
+      const dd = String(d).padStart(2, '0');
+      return { y, m, d, iso: `${y}-${mm}-${dd}`, dotted: `${y}.${mm}.${dd}` };
+    }
+
+    function showDateError(message) {
+      const input = document.getElementById('inp-date');
+      const hint = document.getElementById('date-hint');
+      hint.textContent = message;
+      hint.classList.add('is-error');
+      input.classList.add('is-invalid');
+      input.scrollIntoView({ block: 'center' });
+      input.focus();
+    }
+
+    function clearDateError() {
+      const input = document.getElementById('inp-date');
+      const hint = document.getElementById('date-hint');
+      if (hint) {
+        hint.textContent = DATE_HINT_DEFAULT;
+        hint.classList.remove('is-error');
+      }
+      if (input) input.classList.remove('is-invalid');
+    }
+
+    // 숫자만 입력하면 자동으로 YYYY.MM.DD 로 정리
+    function formatBirthInput(e) {
+      const el = e.target;
+      const caret = el.selectionStart === null ? el.value.length : el.selectionStart;
+      const digitsBefore = el.value.slice(0, caret).replace(/\D/g, '').length;
+      const digits = el.value.replace(/\D/g, '').slice(0, 8);
+      let out = digits;
+      if (digits.length > 6) out = `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6)}`;
+      else if (digits.length > 4) out = `${digits.slice(0, 4)}.${digits.slice(4)}`;
+      if (el.value !== out) el.value = out;
+      let pos = 0, seen = 0;
+      while (pos < out.length && seen < digitsBefore) {
+        if (out[pos] >= '0' && out[pos] <= '9') seen++;
+        pos++;
+      }
+      try { el.setSelectionRange(pos, pos); } catch (err) { /* 무시 */ }
+      clearDateError();
+    }
+
+    document.getElementById('inp-date').addEventListener('input', formatBirthInput);
+
     function calculateAndShow() {
       const name = (document.getElementById('inp-name').value || '고객').trim();
-      const dateStr = document.getElementById('inp-date').value;
-      if (!dateStr) {
-        alert('생년월일을 입력해 주세요.');
+      const rawDate = document.getElementById('inp-date').value;
+      const birth = parseBirthDate(rawDate);
+      if (!birth) {
+        showDateError(rawDate.trim()
+          ? '생년월일을 8자리 숫자로 입력해 주세요 (예: 19981130)'
+          : '생년월일을 입력해 주세요 (예: 19981130)');
         return;
       }
+      const dateStr = birth.iso;
+      clearDateError();
+      document.getElementById('inp-date').value = birth.dotted;
       const timeIdx = parseInt(document.getElementById('inp-time').value, 10);
 
       const pillars = calcSaju(dateStr, timeIdx);
@@ -1100,7 +1186,7 @@
       });
 
       document.getElementById('res-heading').innerHTML = `${name} 님의<br/>오행 분석 결과`;
-      document.getElementById('res-birth-badge').textContent = `${dateStr.replaceAll('-', '.')} (양력)`;
+      document.getElementById('res-birth-badge').textContent = `${birth.dotted} (양력)`;
 
       document.getElementById('pillars-grid').innerHTML = pillars.map(p => {
         if (p.stem === null) {
