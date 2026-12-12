@@ -815,6 +815,7 @@
             <span class="tag">시주 · 일주 · 월주 · 년주</span>
           </div>
           <div id="pillars-grid" class="pillars-grid"></div>
+          <p id="pillar-note" class="field-hint" hidden></p>
 
           <div id="daymaster-box" class="daymaster-box"></div>
 
@@ -1203,9 +1204,15 @@
       const shiftedDotted = shifted
         ? `${shifted.y}.${String(shifted.m).padStart(2, '0')}.${String(shifted.d).padStart(2, '0')}`
         : null;
-      document.getElementById('res-birth-badge').textContent = shiftedDotted
-        ? `${birth.dotted} (양력) · 자시 23:30 이후 → ${shiftedDotted} 일진`
-        : `${birth.dotted} (양력)`;
+      document.getElementById('res-birth-badge').textContent = `${birth.dotted} (양력)`;
+      const pillarNote = document.getElementById('pillar-note');
+      if (shiftedDotted) {
+        pillarNote.textContent = `자시(23:30~23:59) 출생은 야자시를 적용하지 않고, 다음 날(${shiftedDotted}) 일진으로 계산했어요.`;
+        pillarNote.hidden = false;
+      } else {
+        pillarNote.textContent = '';
+        pillarNote.hidden = true;
+      }
 
       document.getElementById('pillars-grid').innerHTML = pillars.map(p => {
         if (p.stem === null) {
