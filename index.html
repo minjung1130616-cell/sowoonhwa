@@ -471,7 +471,7 @@
 
     .bar-row {
       display: grid;
-      grid-template-columns: 58px 1fr 78px;
+      grid-template-columns: 56px 1fr 90px;
       align-items: center;
       gap: 8px;
       font-size: 12px;
@@ -522,6 +522,81 @@
     .bar-row.is-weak .bar-val {
       color: #9a6510;
       font-weight: 700;
+    }
+
+    .viz-note {
+      margin: 11px 0 0;
+      font-size: 11px;
+      line-height: 1.55;
+      color: var(--text-muted);
+      word-break: keep-all;
+    }
+
+    /* Score Breakdown (details) */
+    .score-detail {
+      margin-top: 10px;
+      border-top: 1px dashed var(--border-soft);
+      padding-top: 10px;
+    }
+
+    .score-detail summary {
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-sub);
+      list-style: none;
+    }
+
+    .score-detail summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .score-detail summary::after {
+      content: ' \25BE';
+      font-size: 9px;
+      color: var(--text-muted);
+    }
+
+    .score-detail[open] summary::after {
+      content: ' \25B4';
+    }
+
+    .score-detail-body {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .score-row {
+      background: var(--bg-inner);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+
+    .score-row-head {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 3px;
+    }
+
+    .score-row-body {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 10.8px;
+      line-height: 1.5;
+      color: var(--text-sub);
+      word-break: keep-all;
+    }
+
+    .score-detail-note {
+      margin: 2px 0 0;
+      font-size: 10.8px;
+      line-height: 1.6;
+      color: var(--text-muted);
+      word-break: keep-all;
     }
 
     /* Prescription Visual with Real Moon Jar Photo */
@@ -813,6 +888,8 @@
               <svg id="pentagon-svg" class="pentagon-svg" viewBox="0 0 260 245"></svg>
             </div>
             <div id="bar-list" class="bar-list"></div>
+            <p class="viz-note">지장간(숨은 기운)과 궁성별 힘(월령 비중 등)을 반영한 오행 균형이에요.</p>
+            <div id="score-detail"></div>
           </div>
 
           <div id="rx-box" class="rx-box"></div>
@@ -862,6 +939,28 @@
     const BRANCH_EL = ['수', '토', '목', '목', '토', '화', '화', '토', '금', '금', '토', '수'];
     // 각 지지의 본기(정기) 천간 인덱스 (십성 계산용)
     const BRANCH_MAIN_STEM = [9, 5, 0, 1, 4, 2, 3, 5, 6, 7, 4, 8];
+
+    // 지장간(藏干) 30일 배분표: [천간 인덱스, 맡는 날수] — 여기 → 중기 → 정기 순(자·묘·유는 두 글자)
+    const HIDDEN_STEMS = {
+      0:  [[8, 10], [9, 20]],                    // 子 壬10 · 癸20
+      1:  [[9, 9], [7, 3], [5, 18]],             // 丑 癸9 · 辛3 · 己18
+      2:  [[4, 7], [2, 7], [0, 16]],             // 寅 戊7 · 丙7 · 甲16
+      3:  [[0, 10], [1, 20]],                    // 卯 甲10 · 乙20
+      4:  [[1, 9], [9, 3], [4, 18]],             // 辰 乙9 · 癸3 · 戊18
+      5:  [[4, 7], [6, 7], [2, 16]],             // 巳 戊7 · 庚7 · 丙16
+      6:  [[2, 10], [5, 9], [3, 11]],            // 午 丙10 · 己9 · 丁11
+      7:  [[3, 9], [1, 3], [5, 18]],             // 未 丁9 · 乙3 · 己18
+      8:  [[4, 7], [8, 7], [6, 16]],             // 申 戊7 · 壬7 · 庚16
+      9:  [[6, 10], [7, 20]],                    // 酉 庚10 · 辛20
+      10: [[7, 9], [3, 3], [4, 18]],             // 戌 辛9 · 丁3 · 戊18
+      11: [[4, 7], [0, 7], [8, 16]]              // 亥 戊7 · 甲7 · 壬16
+    };
+
+    // 궁성(자리)별 힘의 크기 — 월지는 계절의 기운(월령)을 안고 있어 가장 크게 본다
+    const STEM_POS_POWER = { '년주': 0.8, '월주': 1.2, '일주': 1.0, '시주': 1.0 };
+    const BRANCH_POS_POWER = { '년주': 1.0, '월주': 3.0, '일주': 1.5, '시주': 1.2 };
+
+    const EL_ORDER = ['목', '화', '토', '금', '수'];
 
     const EL_IDX = { '목': 0, '화': 1, '토': 2, '금': 3, '수': 4 };
 
@@ -1026,7 +1125,75 @@
       return pillars;
     }
 
-    function renderPentagonSvg(counts, total, weakest) {
+    // 오행 점수: 천간은 궁성 가중치를 그대로 더하고, 지지는 궁성 가중치를 지장간 30일 비율로 나누어 배분
+    function calcOhengScores(pillars) {
+      const scores = { '목': 0, '화': 0, '토': 0, '금': 0, '수': 0 };
+      const rows = [];
+
+      pillars.forEach(p => {
+        if (p.stem === null) return;
+
+        const stemPower = STEM_POS_POWER[p.pos] || 1;
+        scores[STEM_EL[p.stem]] += stemPower;
+
+        const branchPower = BRANCH_POS_POWER[p.pos] || 1;
+        const hidden = HIDDEN_STEMS[p.branch];
+        const roles = hidden.length === 2 ? ['여기', '정기'] : ['여기', '중기', '정기'];
+        const daysTotal = hidden.reduce((sum, h) => sum + h[1], 0);
+
+        const hiddenParts = hidden.map((h, i) => {
+          const power = branchPower * (h[1] / daysTotal);
+          scores[STEM_EL[h[0]]] += power;
+          return { role: roles[i], stem: h[0], days: h[1], power };
+        });
+
+        rows.push({
+          pos: p.pos,
+          stem: p.stem,
+          branch: p.branch,
+          stemPower,
+          branchPower,
+          hidden: hiddenParts
+        });
+      });
+
+      return { scores, rows };
+    }
+
+    // 점수를 백분율로 환산. 반올림 오차는 최대잔여법으로 채워 합계가 정확히 100%가 되게 처리
+    function toOhengPercent(scores) {
+      const total = EL_ORDER.reduce((sum, el) => sum + scores[el], 0);
+      const pcts = { '목': 0, '화': 0, '토': 0, '금': 0, '수': 0 };
+      if (total <= 0) return { pcts, total };
+
+      const raw = EL_ORDER.map(el => (scores[el] / total) * 100);
+      const base = raw.map(v => Math.floor(v));
+      const remain = 100 - base.reduce((sum, v) => sum + v, 0);
+      raw
+        .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+        .sort((a, b) => (b.frac - a.frac) || (a.i - b.i))
+        .forEach((item, rank) => {
+          if (rank < remain) base[item.i] += 1;
+        });
+
+      EL_ORDER.forEach((el, i) => { pcts[el] = base[i]; });
+      return { pcts, total };
+    }
+
+    // 가장 부족한 오행 — 동률이면 일간을 생하는 오행(인성), 그다음 일간이 생하는 오행(식상) 순
+    function pickWeakestOheng(scores, dayEl) {
+      const lowest = Math.min(...EL_ORDER.map(el => scores[el]));
+      const tied = EL_ORDER.filter(el => scores[el] - lowest < 1e-9);
+      if (tied.length === 1) return tied[0];
+
+      const mother = { '목': '수', '화': '목', '토': '화', '금': '토', '수': '금' }[dayEl];
+      const child = { '목': '화', '화': '토', '토': '금', '금': '수', '수': '목' }[dayEl];
+      if (tied.includes(mother)) return mother;
+      if (tied.includes(child)) return child;
+      return tied[0];
+    }
+
+    function renderPentagonSvg(scores, pcts, weakest) {
       const svg = document.getElementById('pentagon-svg');
       const cx = 130, cy = 122, maxR = 72;
       const order = ['화', '토', '금', '수', '목'];
@@ -1044,9 +1211,10 @@
         html += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e7dfd1" stroke-width="1" />`;
       });
 
-      const maxCnt = Math.max(...Object.values(counts), 2);
+      const maxScore = Math.max(...EL_ORDER.map(el => scores[el]), 0.0001);
+      const ratioOf = el => scores[el] <= 0 ? 0.14 : (0.24 + 0.72 * (scores[el] / maxScore));
       const dataPts = order.map((el, i) => {
-        const ratio = counts[el] === 0 ? 0.14 : (0.24 + 0.72 * (counts[el] / maxCnt));
+        const ratio = ratioOf(el);
         return pt(maxR * ratio, angles[i]).map(v => v.toFixed(1)).join(',');
       }).join(' ');
 
@@ -1054,12 +1222,12 @@
 
       order.forEach((el, i) => {
         const ang = angles[i];
-        const ratio = counts[el] === 0 ? 0.14 : (0.24 + 0.72 * (counts[el] / maxCnt));
+        const ratio = ratioOf(el);
         const [dx, dy] = pt(maxR * ratio, ang);
         const [lx, ly] = pt(maxR + 28, ang);
         const meta = EL_META[el];
         const isWeak = el === weakest;
-        const pct = total > 0 ? Math.round((counts[el] / total) * 100) : 0;
+        const pct = pcts[el];
 
         html += `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="${isWeak ? 5 : 4}" fill="${meta.hex}" stroke="#fff" stroke-width="1.5" />`;
 
@@ -1168,21 +1336,9 @@
       const dayStem = pillars[1].stem;
       const dayEl = STEM_EL[dayStem];
 
-      const counts = { '목': 0, '화': 0, '토': 0, '금': 0, '수': 0 };
-      let total = 0;
-      pillars.forEach(p => {
-        if (p.stem !== null) {
-          counts[STEM_EL[p.stem]] += 1;
-          counts[BRANCH_EL[p.branch]] += 1;
-          total += 2;
-        }
-      });
-
-      const order = ['목', '화', '토', '금', '수'];
-      let weakest = order[0];
-      order.forEach(el => {
-        if (counts[el] < counts[weakest]) weakest = el;
-      });
+      const { scores, rows: scoreRows } = calcOhengScores(pillars);
+      const { pcts, total: scoreTotal } = toOhengPercent(scores);
+      const weakest = pickWeakestOheng(scores, dayEl);
 
       document.getElementById('res-heading').innerHTML = `${name} 님의<br/>오행 분석 결과`;
       const shifted = timeDayOffset ? shiftDate(dateStr, timeDayOffset) : null;
@@ -1242,15 +1398,16 @@
       `;
 
       document.getElementById('weak-hint').textContent =
-        counts[weakest] === 0 ? `결핍 기운: ${weakest}(${EL_META[weakest].hanja}) 0%` : `보완 추천: ${weakest}(${EL_META[weakest].hanja})`;
+        pcts[weakest] === 0
+          ? `결핍 기운: ${weakest}(${EL_META[weakest].hanja}) 0%`
+          : `보완 추천: ${weakest}(${EL_META[weakest].hanja}) ${pcts[weakest]}%`;
 
-      renderPentagonSvg(counts, total, weakest);
+      renderPentagonSvg(scores, pcts, weakest);
 
-      document.getElementById('bar-list').innerHTML = order.map(el => {
-        const cnt = counts[el];
-        const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
+      document.getElementById('bar-list').innerHTML = EL_ORDER.map(el => {
+        const pct = pcts[el];
         const isWeak = el === weakest;
-        const statusText = cnt === 0 ? '결핍(0%)' : (isWeak ? `부족(${pct}%)` : (pct >= 35 ? `발달(${pct}%)` : (pct >= 20 ? `적정(${pct}%)` : `${pct}%`)));
+        const statusText = pct === 0 ? '결핍' : (isWeak ? '부족' : (pct >= 30 ? '발달' : (pct >= 18 ? '적정' : '약함')));
         return `
           <div class="bar-row ${isWeak ? 'is-weak' : ''}">
             <div class="bar-name">
@@ -1260,10 +1417,34 @@
             <div class="bar-track">
               <div class="bar-fill" style="width:${Math.max(pct, 4)}%; background:${EL_META[el].hex}"></div>
             </div>
-            <div class="bar-val">${cnt}개 · ${statusText}</div>
+            <div class="bar-val">${pct}% · ${statusText}</div>
           </div>
         `;
       }).join('');
+
+      document.getElementById('score-detail').innerHTML = `
+        <details class="score-detail">
+          <summary>오행 점수 산출 근거</summary>
+          <div class="score-detail-body">
+            ${scoreRows.map(row => `
+              <div class="score-row">
+                <div class="score-row-head">${row.pos} ${STEMS_HJ[row.stem]}${BRANCHES_HJ[row.branch]}</div>
+                <div class="score-row-body">
+                  <span>천간 ${STEMS[row.stem]}(${STEM_EL[row.stem]}) · ${row.stemPower.toFixed(1)}</span>
+                  <span>지지 ${BRANCHES[row.branch]}(${BRANCH_EL[row.branch]}) · ${row.branchPower.toFixed(1)} → ${row.hidden.map(h => `${h.role} ${STEMS[h.stem]}(${STEM_EL[h.stem]}) ${h.power.toFixed(2)}`).join(' · ')}</span>
+                </div>
+              </div>
+            `).join('')}
+            <p class="score-detail-note">
+              천간은 자리별 힘(연간 0.8 · 월간 1.2 · 일간 1.0 · 시간 1.0)을 그대로 더했고,
+              지지는 자리별 힘(연지 1.0 · 월지 3.0 · 일지 1.5 · 시지 1.2)을 그 지지에 숨은 지장간의 30일 비율로 나누어 배분했어요.
+              ${pillars[0].stem === null
+                ? '태어난 시간을 몰라 시주를 뺀 삼주로 계산하고, 합계를 100%로 다시 맞췄어요.'
+                : `점수 합계 ${scoreTotal.toFixed(2)}점을 100%로 환산했어요.`}
+            </p>
+          </div>
+        </details>
+      `;
 
       const meta = EL_META[weakest];
       document.getElementById('rx-box').innerHTML = `
