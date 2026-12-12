@@ -773,7 +773,8 @@
           <label class="field-label" for="inp-time">태어난 시간</label>
           <select id="inp-time" class="select-control">
             <option value="-1" selected>시간 모름 (삼주 기준으로 보기)</option>
-            <option value="0">자시 (23:30 ~ 01:29)</option>
+            <option value="0:1">자시 (23:30 ~ 23:59)</option>
+            <option value="0:0">자시 (00:00 ~ 01:29)</option>
             <option value="1">축시 (01:30 ~ 03:29)</option>
             <option value="2">인시 (03:30 ~ 05:29)</option>
             <option value="3">묘시 (05:30 ~ 07:29)</option>
@@ -786,6 +787,7 @@
             <option value="10">술시 (19:30 ~ 21:29)</option>
             <option value="11">해시 (21:30 ~ 23:29)</option>
           </select>
+          <p class="field-hint">자시(子時)는 23:30~01:29를 하나로 보는 일반 기준(야자시 미적용)으로 계산해요. 밤 11시 30분~12시 사이에 태어나셨다면 다음 날 일진으로 봐요.</p>
         </div>
 
         <button type="button" class="primary-btn" onclick="calculateAndShow()">내 사주 오행 · 달항아리 오브제 보기</button>
@@ -993,8 +995,17 @@
       return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d + B - 1524;
     }
 
-    function calcSaju(dateStr, timeIdx) {
-      const [y0, m, d] = dateStr.split('-').map(Number);
+    // 일진이 하루 넘어가는 경우(자시 23:30 이후)를 위한 날짜 이동
+    function shiftDate(dateStr, days) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      dt.setDate(dt.getDate() + days);
+      return { y: dt.getFullYear(), m: dt.getMonth() + 1, d: dt.getDate() };
+    }
+
+    function calcSaju(dateStr, timeIdx, dayOffset) {
+      const shifted = dayOffset ? shiftDate(dateStr, dayOffset) : null;
+      const [y0, m, d] = shifted ? [shifted.y, shifted.m, shifted.d] : dateStr.split('-').map(Number);
 
       let sajuYear = y0;
       if (m === 1 || (m === 2 && d < 4)) sajuYear -= 1;
@@ -1163,9 +1174,11 @@
       const dateStr = birth.iso;
       clearDateError();
       document.getElementById('inp-date').value = birth.dotted;
-      const timeIdx = parseInt(document.getElementById('inp-time').value, 10);
+      const timeParts = document.getElementById('inp-time').value.split(':').map(v => parseInt(v, 10));
+      const timeIdx = timeParts[0];
+      const timeDayOffset = timeParts.length > 1 && !isNaN(timeParts[1]) ? timeParts[1] : 0;
 
-      const pillars = calcSaju(dateStr, timeIdx);
+      const pillars = calcSaju(dateStr, timeIdx, timeDayOffset);
       const dayStem = pillars[1].stem;
       const dayEl = STEM_EL[dayStem];
 
@@ -1186,7 +1199,13 @@
       });
 
       document.getElementById('res-heading').innerHTML = `${name} 님의<br/>오행 분석 결과`;
-      document.getElementById('res-birth-badge').textContent = `${birth.dotted} (양력)`;
+      const shifted = timeDayOffset ? shiftDate(dateStr, timeDayOffset) : null;
+      const shiftedDotted = shifted
+        ? `${shifted.y}.${String(shifted.m).padStart(2, '0')}.${String(shifted.d).padStart(2, '0')}`
+        : null;
+      document.getElementById('res-birth-badge').textContent = shiftedDotted
+        ? `${birth.dotted} (양력) · 자시 23:30 이후 → ${shiftedDotted} 일진`
+        : `${birth.dotted} (양력)`;
 
       document.getElementById('pillars-grid').innerHTML = pillars.map(p => {
         if (p.stem === null) {
